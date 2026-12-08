@@ -1,6 +1,6 @@
 # Mini Monitor
 
-Mini Monitor 是一个 Ubuntu GNOME 顶栏扩展。它每两秒刷新一次，右上角依次显示 **CPU 占用率、内存使用率、CPU 温度、GPU 占用率、GPU 温度**。点击指标可以查看已用和总内存，以及每张显卡的读数。
+Mini Monitor 是一个 Ubuntu GNOME 顶栏扩展。它每两秒刷新一次，右上角依次显示 **CPU 占用率、内存、CPU 温度、GPU 占用率、GPU 温度**。内存栏的 `68% · 860 MiB` 表示物理内存使用率为 68%、共享内存用量为 860 MiB。点击指标可以查看物理内存的已用量和总量、共享内存用量，以及每张显卡的读数。
 
 ## 安装
 
@@ -19,7 +19,8 @@ bash install.sh
 | 指标 | 读数来源 |
 | --- | --- |
 | CPU 占用率 | `/proc/stat` 中两次采样之间的全机 CPU 计数 |
-| 内存使用率 | `(MemTotal - MemAvailable) / MemTotal`，可回收缓存计入可用内存 |
+| 物理内存使用率 | `(MemTotal - MemAvailable) / MemTotal`，可回收缓存计入可用内存 |
+| 共享内存用量 | `/proc/meminfo` 的 `Shmem`，包含 tmpfs 和进程共享内存的用量 |
 | CPU 温度 | 优先读取 CPU 封装温度，再尝试 CPU 专用传感器 |
 | NVIDIA GPU | 使用驱动提供的 `nvidia-smi` |
 | AMD GPU | 使用 `amdgpu` 暴露的 GPU 忙碌率和温度传感器 |

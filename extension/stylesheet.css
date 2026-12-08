@@ -14,6 +14,10 @@
     min-width: 2.45em;
 }
 
+.mini-monitor-memory {
+    min-width: 7.75em;
+}
+
 .mini-monitor-temperature {
     min-width: 2.75em;
 }

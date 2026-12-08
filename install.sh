@@ -74,7 +74,7 @@ cat > "$stage/extension/metadata.json" <<EOF
   "name": "Mini Monitor",
   "description": "Live CPU, memory and GPU readings for the GNOME top bar",
   "shell-version": [$versions],
-  "version": 1
+  "version": 2
 }
 EOF
 

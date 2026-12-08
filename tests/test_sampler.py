@@ -29,10 +29,24 @@ class SamplerTest(unittest.TestCase):
         self.assertIsNone(sample.cpu_usage(current, previous))
 
     def test_memory_counts_reclaimable_cache_as_available(self):
-        meminfo = self.write("proc/meminfo", "MemTotal: 16000 kB\nMemFree: 1000 kB\nMemAvailable: 4000 kB\n")
-        self.assertEqual(sample.memory_usage(meminfo), {"usage": 75, "used_kib": 12000, "total_kib": 16000})
-        self.write("proc/meminfo", "MemTotal: 16000 kB\n")
-        self.assertIsNone(sample.memory_usage(meminfo)["usage"])
+        meminfo = self.write("proc/meminfo", "MemTotal: 16000 kB\nMemFree: 1000 kB\nMemAvailable: 4000 kB\nShmem: 2000 kB\n")
+        self.assertEqual(sample.memory_usage(meminfo), {
+            "usage": 75, "used_kib": 12000, "total_kib": 16000, "shared_kib": 2000,
+        })
+
+    def test_shared_memory_can_be_read_independently_of_physical_memory(self):
+        meminfo = self.write("proc/meminfo", "MemTotal: 16000 kB\nShmem: 0 kB\n")
+        self.assertEqual(sample.memory_usage(meminfo), {
+            "usage": None, "used_kib": None, "total_kib": None, "shared_kib": 0,
+        })
+
+    def test_missing_or_invalid_shared_memory_preserves_physical_readings(self):
+        for shmem in ("", "Shmem: -1 kB\n", "Shmem: invalid\n"):
+            with self.subTest(shmem=shmem):
+                meminfo = self.write("proc/meminfo", "MemTotal: 16000 kB\nMemAvailable: 4000 kB\n" + shmem)
+                self.assertEqual(sample.memory_usage(meminfo), {
+                    "usage": 75, "used_kib": 12000, "total_kib": 16000, "shared_kib": None,
+                })
 
     def test_cpu_temperature_prefers_package_and_ignores_other_devices(self):
         self.write("sys/class/hwmon/hwmon0/name", "nvme\n")

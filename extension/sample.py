@@ -62,14 +62,23 @@ def memory_usage(path):
     fields = {}
     for line in read_text(path).splitlines():
         key, _, value = line.partition(":")
-        if key in ("MemTotal", "MemAvailable"):
+        if key in ("MemTotal", "MemAvailable", "Shmem"):
             fields[key] = number(value.strip().removesuffix(" kB"))
     total = fields.get("MemTotal")
     available = fields.get("MemAvailable")
-    if total is None or available is None or total <= 0 or not 0 <= available <= total:
-        return {"usage": None, "used_kib": None, "total_kib": None}
-    used = total - available
-    return {"usage": used / total * 100, "used_kib": used, "total_kib": total}
+    shared = fields.get("Shmem")
+    usage = used = None
+    if total is not None and available is not None and total > 0 and 0 <= available <= total:
+        used = total - available
+        usage = used / total * 100
+    else:
+        total = None
+    return {
+        "usage": usage,
+        "used_kib": used,
+        "total_kib": total,
+        "shared_kib": shared if shared is not None and shared >= 0 else None,
+    }
 
 
 def cpu_temperature(sysfs):

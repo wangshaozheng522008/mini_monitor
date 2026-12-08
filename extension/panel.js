@@ -6,6 +6,16 @@ function formatReading(value, unit) {
     return Number.isFinite(value) ? `${Math.round(value)}${unit}` : DASH;
 }
 
+function formatSharedMemory(kib) {
+    if (!Number.isFinite(kib))
+        return DASH;
+    if (kib >= 1048576)
+        return `${(kib / 1048576).toFixed(1)} GiB`;
+    if (kib > 0 && kib < 1024)
+        return `${Math.round(kib)} KiB`;
+    return `${Math.round(kib / 1024)} MiB`;
+}
+
 var PerformanceMonitor = class PerformanceMonitor {
     constructor(uuid, directory) {
         this._uuid = uuid;
@@ -18,14 +28,15 @@ var PerformanceMonitor = class PerformanceMonitor {
         this._button = new PanelMenu.Button(0, this._chinese ? '性能监控' : 'Performance Monitor');
         this._bar = new St.BoxLayout({style_class: 'mini-monitor-bar'});
         this._button.add_child(this._bar);
-        this._cpu = this._addMetric('cpu', false);
-        this._ram = this._addMetric('memory', false);
-        this._cpuTemp = this._addMetric('temperature', true);
-        this._gpu = this._addMetric('gpu', false);
-        this._gpuTemp = this._addMetric('temperature', true);
+        this._cpu = this._addMetric('cpu');
+        this._ram = this._addMetric('memory', 'memory');
+        this._cpuTemp = this._addMetric('temperature', 'temperature');
+        this._gpu = this._addMetric('gpu');
+        this._gpuTemp = this._addMetric('temperature', 'temperature');
 
         this._cpuRow = this._addMenuRow(this._button.menu, 'CPU');
-        this._ramRow = this._addMenuRow(this._button.menu, this._chinese ? '内存' : 'Memory');
+        this._ramRow = this._addMenuRow(this._button.menu, this._chinese ? '物理内存' : 'Physical memory');
+        this._sharedRow = this._addMenuRow(this._button.menu, this._chinese ? '共享内存' : 'Shared memory');
         this._gpuRows = new PopupMenu.PopupMenuSection();
         this._button.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
         this._button.menu.addMenuItem(this._gpuRows);
@@ -47,7 +58,7 @@ var PerformanceMonitor = class PerformanceMonitor {
         this._button = null;
     }
 
-    _addMetric(icon, isTemperature) {
+    _addMetric(icon, kind = 'percent') {
         const group = new St.BoxLayout({style_class: 'mini-monitor-metric'});
         const file = this._directory.resolve_relative_path(`icons/${icon}-symbolic.svg`);
         group.add_child(new St.Icon({
@@ -56,7 +67,7 @@ var PerformanceMonitor = class PerformanceMonitor {
         }));
         const label = new St.Label({
             y_align: Clutter.ActorAlign.CENTER,
-            style_class: isTemperature ? 'mini-monitor-temperature' : 'mini-monitor-percent',
+            style_class: `mini-monitor-${kind}`,
         });
         group.add_child(label);
         this._bar.add_child(group);
@@ -78,20 +89,22 @@ var PerformanceMonitor = class PerformanceMonitor {
         const cpuUsage = formatReading(cpu.usage, '%');
         const cpuTemp = formatReading(cpu.temperature, '°C');
         const memoryUsage = formatReading(memory.usage, '%');
+        const sharedMemory = formatSharedMemory(memory.shared_kib);
         const gpuUsage = formatReading(primary.usage, '%');
         const gpuTemp = formatReading(primary.temperature, '°C');
         this._cpu.text = cpuUsage;
-        this._ram.text = memoryUsage;
+        this._ram.text = `${memoryUsage} · ${sharedMemory}`;
         this._cpuTemp.text = cpuTemp;
         this._gpu.text = gpuUsage;
         this._gpuTemp.text = gpuTemp;
         this._button.set_accessible_name(this._chinese
-            ? `CPU ${cpuUsage}，内存 ${memoryUsage}，CPU 温度 ${cpuTemp}，GPU ${gpuUsage}，GPU 温度 ${gpuTemp}`
-            : `CPU ${cpuUsage}, memory ${memoryUsage}, CPU temperature ${cpuTemp}, GPU ${gpuUsage}, GPU temperature ${gpuTemp}`);
+            ? `CPU ${cpuUsage}，物理内存 ${memoryUsage}，共享内存 ${sharedMemory}，CPU 温度 ${cpuTemp}，GPU ${gpuUsage}，GPU 温度 ${gpuTemp}`
+            : `CPU ${cpuUsage}, physical memory ${memoryUsage}, shared memory ${sharedMemory}, CPU temperature ${cpuTemp}, GPU ${gpuUsage}, GPU temperature ${gpuTemp}`);
         this._cpuRow.text = `${cpuUsage}   ${cpuTemp}`;
         this._ramRow.text = Number.isFinite(memory.used_kib)
             ? `${(memory.used_kib / 1048576).toFixed(1)} / ${(memory.total_kib / 1048576).toFixed(1)} GiB   ${memoryUsage}`
             : DASH;
+        this._sharedRow.text = sharedMemory;
         this._showGpus(gpus);
     }
 
