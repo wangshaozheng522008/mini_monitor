@@ -1,0 +1,19 @@
+.mini-monitor-bar {
+    spacing: 8px;
+}
+
+.mini-monitor-metric {
+    spacing: 3px;
+}
+
+.mini-monitor-icon {
+    icon-size: 14px;
+}
+
+.mini-monitor-percent {
+    min-width: 2.45em;
+}
+
+.mini-monitor-temperature {
+    min-width: 2.75em;
+}
