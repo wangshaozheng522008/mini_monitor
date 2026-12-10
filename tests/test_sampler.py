@@ -35,10 +35,12 @@ class SamplerTest(unittest.TestCase):
         })
 
     def test_shared_memory_can_be_read_independently_of_physical_memory(self):
-        meminfo = self.write("proc/meminfo", "MemTotal: 16000 kB\nShmem: 0 kB\n")
-        self.assertEqual(sample.memory_usage(meminfo), {
-            "usage": None, "used_kib": None, "total_kib": None, "shared_kib": 0,
-        })
+        for total_field, total in (("", None), ("MemTotal: 0 kB\n", None), ("MemTotal: 16000 kB\n", 16000)):
+            with self.subTest(total_field=total_field):
+                meminfo = self.write("proc/meminfo", total_field + "Shmem: 0 kB\n")
+                self.assertEqual(sample.memory_usage(meminfo), {
+                    "usage": None, "used_kib": None, "total_kib": total, "shared_kib": 0,
+                })
 
     def test_missing_or_invalid_shared_memory_preserves_physical_readings(self):
         for shmem in ("", "Shmem: -1 kB\n", "Shmem: invalid\n"):
@@ -48,15 +50,38 @@ class SamplerTest(unittest.TestCase):
                     "usage": 75, "used_kib": 12000, "total_kib": 16000, "shared_kib": None,
                 })
 
-    def test_cpu_temperature_prefers_package_and_ignores_other_devices(self):
+    def test_disk_usage_preserves_space_available_to_the_current_user(self):
+        with patch.object(sample.shutil, "disk_usage", return_value=(1000, 600, 350)) as read_usage:
+            self.assertEqual(sample.disk_usage("/"), {
+                "total_bytes": 1000, "used_bytes": 600, "available_bytes": 350,
+            })
+        read_usage.assert_called_once_with("/")
+
+    def test_disk_usage_is_unavailable_for_a_missing_path(self):
+        self.assertIsNone(sample.disk_usage(self.root / "missing"))
+
+    def test_cpu_temperature_averages_valid_core_readings(self):
         self.write("sys/class/hwmon/hwmon0/name", "nvme\n")
+        self.write("sys/class/hwmon/hwmon0/temp1_label", "Core 0\n")
         self.write("sys/class/hwmon/hwmon0/temp1_input", "90000\n")
         self.write("sys/class/hwmon/hwmon1/name", "coretemp\n")
         self.write("sys/class/hwmon/hwmon1/temp1_label", "Package id 0\n")
         self.write("sys/class/hwmon/hwmon1/temp1_input", "59000\n")
         self.write("sys/class/hwmon/hwmon1/temp2_label", "Core 0\n")
         self.write("sys/class/hwmon/hwmon1/temp2_input", "60000\n")
-        self.assertEqual(sample.cpu_temperature(self.root / "sys"), 59)
+        self.write("sys/class/hwmon/hwmon1/temp3_label", "Core 1\n")
+        self.write("sys/class/hwmon/hwmon1/temp3_input", "63000\n")
+        self.write("sys/class/hwmon/hwmon1/temp4_label", "Core 2\n")
+        self.write("sys/class/hwmon/hwmon1/temp4_input", "invalid\n")
+        self.assertEqual(sample.cpu_temperature(self.root / "sys"), 61.5)
+
+    def test_cpu_temperature_is_unavailable_without_core_readings(self):
+        self.write("sys/class/hwmon/hwmon0/name", "k10temp\n")
+        self.write("sys/class/hwmon/hwmon0/temp1_label", "Tdie\n")
+        self.write("sys/class/hwmon/hwmon0/temp1_input", "59000\n")
+        self.write("sys/class/thermal/thermal_zone0/type", "x86_pkg_temp\n")
+        self.write("sys/class/thermal/thermal_zone0/temp", "61000\n")
+        self.assertIsNone(sample.cpu_temperature(self.root / "sys"))
 
     def test_hybrid_gpu_readings_keep_zero_and_missing_values_distinct(self):
         self.add_gpu("card0", "0000:01:00.0", "0x10de")

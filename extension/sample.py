@@ -68,11 +68,11 @@ def memory_usage(path):
     available = fields.get("MemAvailable")
     shared = fields.get("Shmem")
     usage = used = None
-    if total is not None and available is not None and total > 0 and 0 <= available <= total:
+    if total is not None and total <= 0:
+        total = None
+    if total is not None and available is not None and 0 <= available <= total:
         used = total - available
         usage = used / total * 100
-    else:
-        total = None
     return {
         "usage": usage,
         "used_kib": used,
@@ -81,30 +81,28 @@ def memory_usage(path):
     }
 
 
+def disk_usage(path):
+    try:
+        total, used, available = shutil.disk_usage(path)
+    except OSError:
+        return None
+    return {"total_bytes": total, "used_bytes": used, "available_bytes": available}
+
+
 def cpu_temperature(sysfs):
-    preferred = []
-    fallback = []
+    core_readings = []
     for hwmon in (sysfs / "class/hwmon").glob("hwmon*"):
         driver = read_text(hwmon / "name")
         if driver not in ("coretemp", "k10temp", "zenpower", "k8temp", "cpu_thermal"):
             continue
         for sensor in hwmon.glob("temp*_input"):
             label = read_text(sensor.with_name(sensor.name.replace("_input", "_label")))
-            value = temperature(sensor)
-            if value is None:
+            if not re.fullmatch(r"Core [0-9]+", label):
                 continue
-            if label.startswith("Package id") or label in ("Tdie", "CPU"):
-                preferred.append(value)
-            elif not label.startswith("Tccd"):
-                fallback.append(value)
-
-    if not preferred and not fallback:
-        for zone in (sysfs / "class/thermal").glob("thermal_zone*"):
-            if read_text(zone / "type") in ("x86_pkg_temp", "cpu-thermal", "cpu_thermal", "cpu-therm"):
-                value = temperature(zone / "temp")
-                if value is not None:
-                    fallback.append(value)
-    return max(preferred or fallback, default=None)
+            value = temperature(sensor)
+            if value is not None:
+                core_readings.append(value)
+    return sum(core_readings) / len(core_readings) if core_readings else None
 
 
 def nvidia_readings(command):
@@ -197,6 +195,7 @@ class Sampler:
             "cpu": {"usage": cpu_usage(self.previous_cpu, current_cpu),
                     "temperature": cpu_temperature(self.sysfs)},
             "memory": memory_usage(self.proc / "meminfo"),
+            "disk": disk_usage("/"),
             "gpus": self.gpus(),
         }
         self.previous_cpu = current_cpu

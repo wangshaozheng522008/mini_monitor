@@ -1,19 +1,27 @@
 
-const EMPTY_SAMPLE = {cpu: {}, memory: {}, gpus: []};
+const EMPTY_SAMPLE = {cpu: {}, memory: {}, disk: null, gpus: []};
 const DASH = '—';
+const HIGH_USAGE_THRESHOLD = 90;
 
 function formatReading(value, unit) {
     return Number.isFinite(value) ? `${Math.round(value)}${unit}` : DASH;
 }
 
-function formatSharedMemory(kib) {
-    if (!Number.isFinite(kib))
+function formatMemoryDetails(usedKib, totalKib, usage) {
+    if (!Number.isFinite(usedKib))
         return DASH;
-    if (kib >= 1048576)
-        return `${(kib / 1048576).toFixed(1)} GiB`;
-    if (kib > 0 && kib < 1024)
-        return `${Math.round(kib)} KiB`;
-    return `${Math.round(kib / 1024)} MiB`;
+    const used = (usedKib / 1048576).toFixed(1);
+    if (!Number.isFinite(totalKib))
+        return `${used} GiB`;
+    const total = (totalKib / 1048576).toFixed(1);
+    return `${used} / ${total} GiB   ${usage}`;
+}
+
+function updateUsageIcon(icon, usage) {
+    if (Number.isFinite(usage) && usage > HIGH_USAGE_THRESHOLD)
+        icon.add_style_pseudo_class('high-usage');
+    else
+        icon.remove_style_pseudo_class('high-usage');
 }
 
 var PerformanceMonitor = class PerformanceMonitor {
@@ -22,6 +30,7 @@ var PerformanceMonitor = class PerformanceMonitor {
         this._directory = directory;
         this._chinese = GLib.get_language_names()[0].startsWith('zh');
         this._retryId = 0;
+        this._diskHoverId = 0;
     }
 
     enable() {
@@ -29,7 +38,7 @@ var PerformanceMonitor = class PerformanceMonitor {
         this._bar = new St.BoxLayout({style_class: 'mini-monitor-bar'});
         this._button.add_child(this._bar);
         this._cpu = this._addMetric('cpu');
-        this._ram = this._addMetric('memory', 'memory');
+        this._ram = this._addMetric('memory');
         this._cpuTemp = this._addMetric('temperature', 'temperature');
         this._gpu = this._addMetric('gpu');
         this._gpuTemp = this._addMetric('temperature', 'temperature');
@@ -43,6 +52,17 @@ var PerformanceMonitor = class PerformanceMonitor {
         this._gpuItems = new Map();
         this._gpuList = null;
 
+        this._diskLabel = new St.Label({style_class: 'dash-label'});
+        this._diskTooltip = new BoxPointer.BoxPointer(St.Side.TOP);
+        this._diskTooltip.add_style_class_name('popup-menu-boxpointer');
+        this._diskTooltip.bin.set_child(this._diskLabel);
+        this._diskTooltip.hide();
+        Main.uiGroup.add_child(this._diskTooltip);
+        this._diskTooltip.setPosition(this._button, 0.5);
+        this._button.connect('notify::hover', () => this._syncDiskTooltip());
+        this._button.connect('notify::mapped', () => this._syncDiskTooltip());
+        this._button.menu.connect('open-state-changed', () => this._syncDiskTooltip());
+
         this._show(EMPTY_SAMPLE);
         Main.panel.addToStatusArea(this._uuid, this._button, 0, 'right');
         this._startSampler();
@@ -54,24 +74,50 @@ var PerformanceMonitor = class PerformanceMonitor {
             this._retryId = 0;
         }
         this._stopSampler();
+        this._hideDiskTooltip();
         this._button?.destroy();
         this._button = null;
+        this._diskTooltip?.destroy();
+        this._diskTooltip = null;
     }
 
-    _addMetric(icon, kind = 'percent') {
+    _syncDiskTooltip() {
+        if (!this._button.mapped || !this._button.hover || this._button.menu.isOpen) {
+            this._hideDiskTooltip();
+            return;
+        }
+        if (this._diskHoverId || this._diskTooltip.visible)
+            return;
+        this._diskHoverId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 450, () => {
+            this._diskHoverId = 0;
+            this._diskTooltip.show();
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+
+    _hideDiskTooltip() {
+        if (this._diskHoverId) {
+            GLib.source_remove(this._diskHoverId);
+            this._diskHoverId = 0;
+        }
+        this._diskTooltip?.hide();
+    }
+
+    _addMetric(iconName, kind = 'percent') {
         const group = new St.BoxLayout({style_class: 'mini-monitor-metric'});
-        const file = this._directory.resolve_relative_path(`icons/${icon}-symbolic.svg`);
-        group.add_child(new St.Icon({
+        const file = this._directory.resolve_relative_path(`icons/${iconName}-symbolic.svg`);
+        const icon = new St.Icon({
             gicon: new Gio.FileIcon({file}),
             style_class: 'mini-monitor-icon',
-        }));
+        });
         const label = new St.Label({
             y_align: Clutter.ActorAlign.CENTER,
             style_class: `mini-monitor-${kind}`,
         });
+        group.add_child(icon);
         group.add_child(label);
         this._bar.add_child(group);
-        return label;
+        return {icon, label};
     }
 
     _addMenuRow(menu, name) {
@@ -83,28 +129,41 @@ var PerformanceMonitor = class PerformanceMonitor {
         return value;
     }
 
-    _show({cpu, memory, gpus}) {
+    _show({cpu, memory, disk, gpus}) {
         const primary = gpus.find(gpu => Number.isFinite(gpu.usage) || Number.isFinite(gpu.temperature))
             ?? gpus[0] ?? {};
         const cpuUsage = formatReading(cpu.usage, '%');
         const cpuTemp = formatReading(cpu.temperature, '°C');
         const memoryUsage = formatReading(memory.usage, '%');
-        const sharedMemory = formatSharedMemory(memory.shared_kib);
+        const sharedUsage = Number.isFinite(memory.shared_kib) && memory.total_kib > 0
+            ? formatReading(memory.shared_kib / memory.total_kib * 100, '%')
+            : DASH;
         const gpuUsage = formatReading(primary.usage, '%');
         const gpuTemp = formatReading(primary.temperature, '°C');
-        this._cpu.text = cpuUsage;
-        this._ram.text = `${memoryUsage} · ${sharedMemory}`;
-        this._cpuTemp.text = cpuTemp;
-        this._gpu.text = gpuUsage;
-        this._gpuTemp.text = gpuTemp;
+        this._cpu.label.text = cpuUsage;
+        this._ram.label.text = `${memoryUsage} · ${sharedUsage}`;
+        this._cpuTemp.label.text = cpuTemp;
+        this._gpu.label.text = gpuUsage;
+        this._gpuTemp.label.text = gpuTemp;
+        updateUsageIcon(this._cpu.icon, cpu.usage);
+        updateUsageIcon(this._ram.icon, memory.usage);
         this._button.set_accessible_name(this._chinese
-            ? `CPU ${cpuUsage}，物理内存 ${memoryUsage}，共享内存 ${sharedMemory}，CPU 温度 ${cpuTemp}，GPU ${gpuUsage}，GPU 温度 ${gpuTemp}`
-            : `CPU ${cpuUsage}, physical memory ${memoryUsage}, shared memory ${sharedMemory}, CPU temperature ${cpuTemp}, GPU ${gpuUsage}, GPU temperature ${gpuTemp}`);
+            ? `CPU ${cpuUsage}，物理内存 ${memoryUsage}，共享内存 ${sharedUsage}，CPU 温度 ${cpuTemp}，GPU ${gpuUsage}，GPU 温度 ${gpuTemp}`
+            : `CPU ${cpuUsage}, physical memory ${memoryUsage}, shared memory ${sharedUsage}, CPU temperature ${cpuTemp}, GPU ${gpuUsage}, GPU temperature ${gpuTemp}`);
         this._cpuRow.text = `${cpuUsage}   ${cpuTemp}`;
-        this._ramRow.text = Number.isFinite(memory.used_kib)
-            ? `${(memory.used_kib / 1048576).toFixed(1)} / ${(memory.total_kib / 1048576).toFixed(1)} GiB   ${memoryUsage}`
-            : DASH;
-        this._sharedRow.text = sharedMemory;
+        this._ramRow.text = formatMemoryDetails(memory.used_kib, memory.total_kib, memoryUsage);
+        this._sharedRow.text = formatMemoryDetails(memory.shared_kib, memory.total_kib, sharedUsage);
+        const diskTitle = this._chinese ? '硬盘空间 (/)' : 'Disk space (/)';
+        let diskDetails = DASH;
+        if (disk) {
+            const used = GLib.format_size_full(disk.used_bytes, GLib.FormatSizeFlags.IEC_UNITS);
+            const total = GLib.format_size_full(disk.total_bytes, GLib.FormatSizeFlags.IEC_UNITS);
+            const available = GLib.format_size_full(disk.available_bytes, GLib.FormatSizeFlags.IEC_UNITS);
+            diskDetails = this._chinese
+                ? `已用 ${used} / ${total} · 可用 ${available}`
+                : `Used ${used} / ${total} · Available ${available}`;
+        }
+        this._diskLabel.text = `${diskTitle}\n${diskDetails}`;
         this._showGpus(gpus);
     }
 

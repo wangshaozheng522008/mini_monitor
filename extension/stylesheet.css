@@ -10,12 +10,12 @@
     icon-size: 14px;
 }
 
-.mini-monitor-percent {
-    min-width: 2.45em;
+.mini-monitor-icon:high-usage {
+    color: #f05252;
 }
 
-.mini-monitor-memory {
-    min-width: 7.75em;
+.mini-monitor-percent {
+    min-width: 2.45em;
 }
 
 .mini-monitor-temperature {

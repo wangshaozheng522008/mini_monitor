@@ -1,4 +1,5 @@
 const {Clutter, Gio, GLib, St} = imports.gi;
+const BoxPointer = imports.ui.boxpointer;
 const Main = imports.ui.main;
 const PanelMenu = imports.ui.panelMenu;
 const PopupMenu = imports.ui.popupMenu;
